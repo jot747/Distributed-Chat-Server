@@ -1,35 +1,91 @@
 # Distributed Chat Server
 
-![Screenshot](cs.png)
+A real-time chat system written from scratch in Python with raw sockets. No web framework is used. Browser users and terminal users share one chat room. Messages are relayed live and saved to disk, so the history survives a restart.
 
-## Overview
+![Web client screenshot](docs/screenshot.png)
 
-The Distributed Chat Server is a real-time messaging system built to handle multiple clients communicating with each other over a network. It follows a distributed architecture, allowing users to send and receive messages in a seamless, scalable environment. This server is designed to handle chat functionality, including message storage, user registration, and dynamic updates.
+## How it works
+
+```
+ Browser (webclient.html)                         Terminal clients
+        │  HTTP + cookies                                │  TCP :50008
+        ▼                                                ▼
+ ┌──────────────────────┐   TCP :50009   ┌──────────────────────────┐
+ │  web_server.py       │ ─────────────► │  chat_server.py          │
+ │  multithreaded HTTP  │                │  select() event loop     │──► data/msgs.txt
+ │  REST API on :8000   │ ◄───────────── │  stores + relays msgs    │
+ └──────────────────────┘                └──────────────────────────┘
+```
+
+- **`chat_server.py`** is the core of the system. A single `select()` loop watches every socket at once, with no threads. Terminal clients keep a persistent connection. New clients receive the last 20 messages when they join, and every new message is broadcast to everyone connected.
+- **`web_server.py`** is a hand-written HTTP/1.1 server that handles each request on its own thread. It serves the browser client, tracks users with a cookie-based session, and passes messages to the chat server over TCP.
+- **`webclient.html`** is the browser UI. It logs in, sends messages, and polls `/api/messages` every 2 seconds for new ones.
 
 ## Features
 
-- Real-time messaging between users
-- User registration and management
-- Scalable and fault-tolerant architecture
-- RESTful API for interacting with the server
-- Cookies and Session Management
-
-## Architecture
-
-The server follows a distributed architecture, where messages are stored in blocks, and clients interact through a RESTful API. The system supports the handling of multiple clients simultaneously, ensuring seamless communication.
+- Event-driven TCP server using `select()` to handle many clients at once
+- Multithreaded HTTP server built on raw sockets
+- Cookie-based login sessions (`HttpOnly` cookie)
+- Message history saved to disk and replayed to clients who join
+- Input validation for usernames and message format
+- Static file serving that blocks path-traversal tricks such as `../`
 
 ## REST API
 
-The server exposes a RESTful API for interacting with messages and users. Below is a list of the key API endpoints:
+| Method   | Endpoint             | Description                                   |
+|----------|----------------------|-----------------------------------------------|
+| `GET`    | `/`                  | Serves the web client                         |
+| `POST`   | `/api/login/<name>`  | Logs in and sets a `username` session cookie  |
+| `DELETE` | `/api/login`         | Logs out and clears the cookie                |
+| `GET`    | `/api/messages`      | Returns the full chat history (needs login)   |
+| `POST`   | `/api/messages`      | Sends `{"message": "..."}` (needs login)      |
+| `GET`    | `/files/<path>`      | Serves a static file from `server/files/`     |
 
-### **1. Messages**
+Requests to `/api/messages` without a session cookie get `403 Forbidden`.
 
-- **GET /api/messages**  
-  Fetches all messages.
-  
-  **Response:**
-  ```json
-  [
-    { "id": 1, "sender": "Alice", "message": "Hello!" },
-    { "id": 2, "sender": "Bob", "message": "Hi Alice!" }
-  ]
+## Running it
+
+Requires Python 3.8+. There are no third-party packages to install.
+
+```sh
+# Terminal 1 – start the chat server
+python3 server/chat_server.py
+
+# Terminal 2 – start the web server
+python3 server/web_server.py
+```
+
+Then open **http://localhost:8000** in a browser, enter a username and start chatting. Open a second browser window to chat with yourself.
+
+### Terminal protocol
+
+Terminal clients connect to port **50008**. The first line they send is their username, and the server replies with recent history. After that, each message uses this format:
+
+```
+<username> <YYYY-MM-DD> <HH:MM:SS>: <message>
+```
+
+For example, with netcat:
+
+```sh
+nc localhost 50008
+Alice
+Alice 2024-10-31 06:31:09: Hello from the terminal!
+```
+
+## Project structure
+
+```
+├── server/
+│   ├── chat_server.py   # TCP chat server (select-based)
+│   ├── web_server.py    # Multithreaded HTTP server + REST API
+│   └── webclient.html   # Browser client
+├── data/
+│   └── msgs.txt         # Persisted chat history (sample messages included)
+└── docs/
+    └── screenshot.png
+```
+
+## Tech
+
+Python · TCP/IP sockets · `select` · `threading` · HTTP/1.1 · cookies · HTML · JavaScript
