@@ -1,12 +1,12 @@
 """
 Multithreaded HTTP server for the browser chat client.
 
-Serves webclient.html and a small REST API, and forwards messages to the
+Serves the browser client in ../frontend and a small REST API, and forwards messages to the
 chat server (chat_server.py) over TCP. Each request runs in its own thread.
 
 Endpoints
-  GET    /                    -> webclient.html
-  GET    /files/<path>        -> static file from server/files/
+  GET    /                    -> frontend/index.html
+  GET    /<path>              -> static file from frontend/ (e.g. /js/app.js)
   POST   /api/login/<name>    -> sets a "username" session cookie
   DELETE /api/login           -> clears the session cookie
   GET    /api/messages        -> full chat history (requires cookie)
@@ -26,8 +26,7 @@ PORT = 8000
 CHAT_SERVER = ("127.0.0.1", 50009)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-CLIENT_PAGE = os.path.join(BASE_DIR, "webclient.html")
-FILES_DIR = os.path.join(BASE_DIR, "files")
+FRONTEND_DIR = os.path.realpath(os.path.join(BASE_DIR, "..", "frontend"))
 
 
 def http_response(status, body, content_type="text/html", extra_headers=""):
@@ -83,12 +82,12 @@ def send_to_chat_server(message):
             pass
 
 
-def serve_file(conn, url_path):
-    """Serve a file from FILES_DIR, refusing paths that escape it."""
-    relative = url_path[len("/files/"):]
-    full_path = os.path.realpath(os.path.join(FILES_DIR, relative))
+def serve_static(conn, url_path):
+    """Serve a file from the frontend folder, refusing paths that escape it."""
+    relative = url_path.split("?", 1)[0].lstrip("/") or "index.html"
+    full_path = os.path.realpath(os.path.join(FRONTEND_DIR, relative))
 
-    if not full_path.startswith(os.path.realpath(FILES_DIR) + os.sep) or not os.path.isfile(full_path):
+    if not full_path.startswith(FRONTEND_DIR + os.sep) or not os.path.isfile(full_path):
         conn.sendall(http_response("404 Not Found", "404 Not Found"))
         return
 
@@ -107,14 +106,7 @@ def handle_request(conn, addr):
         method, path = parts[0], parts[1] if len(parts) > 1 else "/"
         username = read_cookies(request).get("username")
 
-        if method == "GET" and path == "/":
-            with open(CLIENT_PAGE) as f:
-                conn.sendall(http_response("200 OK", f.read()))
-
-        elif method == "GET" and path.startswith("/files/"):
-            serve_file(conn, path)
-
-        elif method == "POST" and path.startswith("/api/login/"):
+        if method == "POST" and path.startswith("/api/login/"):
             name = path[len("/api/login/"):]
             conn.sendall(http_response(
                 "200 OK",
@@ -149,6 +141,9 @@ def handle_request(conn, addr):
                 conn.sendall(http_response("403 Forbidden", "Forbidden"))
                 return
             conn.sendall(http_response("200 OK", get_all_messages()))
+
+        elif method == "GET":
+            serve_static(conn, path)
 
         else:
             conn.sendall(http_response("404 Not Found", "404 Not Found"))

@@ -8,7 +8,7 @@ Listens on two TCP ports:
                        and sends either "GET ALL" or "POST <message>".
 
 A single select() loop serves every socket, so no threads are needed here.
-Every message is appended to data/msgs.txt so history survives restarts.
+Every message is appended to backend/data/msgs.txt so history survives restarts.
 """
 
 import os
@@ -24,7 +24,7 @@ WEB_PORT = 50009   # Web server (web_server.py)
 HISTORY_SIZE = 20  # Messages replayed to a newly connected terminal client
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-MESSAGES_FILE = os.path.join(BASE_DIR, "..", "data", "msgs.txt")
+MESSAGES_FILE = os.path.join(BASE_DIR, "data", "msgs.txt")
 
 webclients = []
 termclients = []
